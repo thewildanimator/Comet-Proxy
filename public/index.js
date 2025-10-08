@@ -1,62 +1,59 @@
 "use strict";
+
 /**
- * @type {HTMLFormElement}
+ * @type {HTMLButtonElement}
  */
-const form = document.getElementById("sj-form");
-/**
- * @type {HTMLInputElement}
- */
-const address = document.getElementById("sj-address");
-/**
- * @type {HTMLInputElement}
- */
-const searchEngine = document.getElementById("sj-search-engine");
+const testButton = document.getElementById("test-button");
 /**
  * @type {HTMLParagraphElement}
  */
-const error = document.getElementById("sj-error");
+const status = document.getElementById("status");
+
 /**
- * @type {HTMLPreElement}
+ * lazy load scramjet controller only when needed
  */
-const errorCode = document.getElementById("sj-error-code");
+let scramjet;
+let connection;
 
-const { ScramjetController } = $scramjetLoadController();
+async function initScramjet() {
+  if (scramjet) return; // already initialized
 
-const scramjet = new ScramjetController({
-	files: {
-		wasm: '/scram/scramjet.wasm.wasm',
-		all: '/scram/scramjet.all.js',
-		sync: '/scram/scramjet.sync.js',
-	},
-});
+  // dynamically import scramjet and baremux
+  const { ScramjetController } = await import("/scram/scramjet.all.js");
+  const { BareMuxConnection } = await import("/baremux/worker.js");
 
-scramjet.init();
+  scramjet = new ScramjetController({
+    files: {
+      wasm: "/scram/scramjet.wasm.wasm",
+      all: "/scram/scramjet.all.js",
+      sync: "/scram/scramjet.sync.js",
+    },
+  });
 
-const connection = new BareMux.BareMuxConnection("/baremux/worker.js");
+  await scramjet.init();
 
-form.addEventListener("submit", async (event) => {
-	event.preventDefault();
+  connection = new BareMuxConnection("/baremux/worker.js");
+}
 
-	try {
-		await registerSW();
-	} catch (err) {
-		error.textContent = "Failed to register service worker.";
-		errorCode.textContent = err.toString();
-		throw err;
-	}
+/**
+ * handle test backend click
+ */
+testButton.addEventListener("click", async () => {
+  status.textContent = "Initializing proxy backend…";
 
-	const url = search(address.value, searchEngine.value);
+  try {
+    await initScramjet();
+  } catch (err) {
+    status.textContent = `Failed to init backend: ${err}`;
+    console.error(err);
+    return;
+  }
 
-	let frame = document.getElementById("sj-frame");
-	frame.style.display = "block";
-	let wispUrl =
-		(location.protocol === "https:" ? "wss" : "ws") +
-		"://" +
-		location.host +
-		"/wisp/";
-	if ((await connection.getTransport()) !== "/epoxy/index.mjs") {
-		await connection.setTransport("/epoxy/index.mjs", [{ wisp: wispUrl }]);
-	}
-	const sjEncode = scramjet.encodeUrl.bind(scramjet);
-	frame.src = sjEncode(url);
+  // example: encode a test URL
+  const testUrl = "https://example.com";
+  const encoded = scramjet.encodeUrl(testUrl);
+
+  status.textContent = `Backend ready! Encoded test URL: ${encoded}`;
+
+  // here you could add iframe or fetch to actually test
 });
