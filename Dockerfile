@@ -10,6 +10,9 @@ LABEL description="Example application of Scramjet"
 
 WORKDIR /app
 
+# force Docker to see this as a new step
+RUN echo "invalidate cache"
+
 COPY ["package.json", "pnpm-lock.yaml", "./"]
 RUN apk add --upgrade --no-cache python3 make g++
 RUN $NPM_BUILD
@@ -18,3 +21,4 @@ COPY . .
 
 ENTRYPOINT [ "node" ]
 CMD ["src/index.js"]
+
