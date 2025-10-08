@@ -11,12 +11,13 @@ import { baremuxPath } from "@mercuryworkshop/bare-mux/node";
 
 const publicPath = fileURLToPath(new URL("../public/", import.meta.url));
 
-// Wisp Configuration
+// disable logging
 logging.set_level(logging.NONE);
+
 Object.assign(wisp.options, {
   allow_udp_streams: false,
   hostname_blacklist: [/example\.com/],
-  dns_servers: ["1.1.1.3", "1.0.0.3"]
+  dns_servers: ["1.1.1.3", "1.0.0.3"],
 });
 
 const fastify = Fastify({
@@ -34,13 +35,13 @@ const fastify = Fastify({
   },
 });
 
-// ------------------ UI IS HIDDEN ------------------
-// fastify.register(fastifyStatic, {
-//   root: publicPath,
-//   decorateReply: true,
-// });
+// serve your custom UI first
+fastify.register(fastifyStatic, {
+  root: publicPath,
+  decorateReply: true,
+});
 
-// ------------------ SCRAMJET / BACKEND ------------------
+// optionally expose scramjet static files, but hidden under a prefix
 fastify.register(fastifyStatic, {
   root: scramjetPath,
   prefix: "/scram/",
@@ -59,24 +60,12 @@ fastify.register(fastifyStatic, {
   decorateReply: false,
 });
 
-// ------------------ 404 ------------------
-fastify.setNotFoundHandler((res, reply) => {
+// handle 404s
+fastify.setNotFoundHandler((req, reply) => {
   return reply.code(404).type("text/html").sendFile("404.html");
 });
 
-// ------------------ SERVER LISTEN ------------------
-fastify.server.on("listening", () => {
-  const address = fastify.server.address();
-  console.log("Listening on:");
-  console.log(`\thttp://localhost:${address.port}`);
-  console.log(`\thttp://${hostname()}:${address.port}`);
-  console.log(
-    `\thttp://${
-      address.family === "IPv6" ? `[${address.address}]` : address.address
-    }:${address.port}`
-  );
-});
-
+// graceful shutdown
 process.on("SIGINT", shutdown);
 process.on("SIGTERM", shutdown);
 
@@ -86,10 +75,18 @@ function shutdown() {
   process.exit(0);
 }
 
+// start server
 let port = parseInt(process.env.PORT || "");
 if (isNaN(port)) port = 8080;
 
 fastify.listen({
   port: port,
   host: "0.0.0.0",
+}, (err, address) => {
+  if (err) throw err;
+  console.log("Listening on:");
+  console.log(`\thttp://localhost:${port}`);
+  console.log(`\thttp://${hostname()}:${port}`);
 });
+
+export default fastify;
