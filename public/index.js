@@ -1,59 +1,52 @@
-"use strict";
+import Fastify from "fastify";
+import fastifyStatic from "@fastify/static";
+import { fileURLToPath } from "url";
+import { scramjetPath } from "@mercuryworkshop/scramjet/path";
+import { epoxyPath } from "@mercuryworkshop/epoxy-transport";
+import { baremuxPath } from "@mercuryworkshop/bare-mux/node";
+import { createServer } from "node:http";
 
-/**
- * @type {HTMLButtonElement}
- */
-const testButton = document.getElementById("test-button");
-/**
- * @type {HTMLParagraphElement}
- */
-const status = document.getElementById("status");
+const publicPath = fileURLToPath(new URL("../public/", import.meta.url));
 
-/**
- * lazy load scramjet controller only when needed
- */
-let scramjet;
-let connection;
-
-async function initScramjet() {
-  if (scramjet) return; // already initialized
-
-  // dynamically import scramjet and baremux
-  const { ScramjetController } = await import("/scram/scramjet.all.js");
-  const { BareMuxConnection } = await import("/baremux/worker.js");
-
-  scramjet = new ScramjetController({
-    files: {
-      wasm: "/scram/scramjet.wasm.wasm",
-      all: "/scram/scramjet.all.js",
-      sync: "/scram/scramjet.sync.js",
-    },
-  });
-
-  await scramjet.init();
-
-  connection = new BareMuxConnection("/baremux/worker.js");
-}
-
-/**
- * handle test backend click
- */
-testButton.addEventListener("click", async () => {
-  status.textContent = "Initializing proxy backend…";
-
-  try {
-    await initScramjet();
-  } catch (err) {
-    status.textContent = `Failed to init backend: ${err}`;
-    console.error(err);
-    return;
-  }
-
-  // example: encode a test URL
-  const testUrl = "https://example.com";
-  const encoded = scramjet.encodeUrl(testUrl);
-
-  status.textContent = `Backend ready! Encoded test URL: ${encoded}`;
-
-  // here you could add iframe or fetch to actually test
+const fastify = Fastify({
+  serverFactory: (handler) => {
+    return createServer(handler);
+  },
 });
+
+// serve your custom UI at root
+fastify.register(fastifyStatic, {
+  root: publicPath,
+  decorateReply: true,
+});
+
+// serve scramjet, epoxy, baremux under hidden prefixes only
+fastify.register(fastifyStatic, {
+  root: scramjetPath,
+  prefix: "/scram-assets/",
+  decorateReply: false,
+  index: false, // prevent serving index.html automatically
+});
+
+fastify.register(fastifyStatic, {
+  root: epoxyPath,
+  prefix: "/epoxy/",
+  decorateReply: false,
+  index: false,
+});
+
+fastify.register(fastifyStatic, {
+  root: baremuxPath,
+  prefix: "/baremux/",
+  decorateReply: false,
+  index: false,
+});
+
+// fallback for 404s
+fastify.setNotFoundHandler((req, reply) => {
+  return reply.code(404).type("text/html").sendFile("404.html");
+});
+
+let port = parseInt(process.env.PORT || "") || 8080;
+fastify.listen({ port, host: "0.0.0.0" });
+console.log(`Server listening on http://localhost:${port}`);
